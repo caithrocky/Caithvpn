@@ -32,10 +32,13 @@ jobs:
           cache: gradle
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
-          packages: platform-tools platforms;android-36-ext1
+          packages: platform-tools
           accept-android-sdk-licenses: true
+
+      - name: Install Android 36 platform and build tools
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
       - name: Decode Firebase configuration when supplied
         env:
