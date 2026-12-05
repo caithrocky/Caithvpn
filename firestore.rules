@@ -1,0 +1,327 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email in [
+               'nuafala2@gmail.com',
+               'caithrocky4@gmail.com',
+               'vilerocky@gmail.com'
+             ];
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        isBootstrappedAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+    function isValidAdminMember(data, docUserId) {
+      return data.userId is string && data.userId == docUserId && isValidId(data.userId) &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+             data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 200 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidSystemConfig(data) {
+      return data.maxUsers is int && data.maxUsers >= 1 && data.maxUsers <= 250 &&
+             data.subnetCidr is string && data.subnetCidr.size() >= 7 && data.subnetCidr.size() <= 40 &&
+             data.serverVpnIp is string && data.serverVpnIp.size() >= 7 && data.serverVpnIp.size() <= 45 &&
+             data.defaultListenPort is int && data.defaultListenPort >= 1024 && data.defaultListenPort <= 65535 &&
+             data.defaultDns is string && data.defaultDns.size() >= 7 && data.defaultDns.size() <= 120 &&
+             (!('provisioningEndpointUrl' in data) || (data.provisioningEndpointUrl is string && data.provisioningEndpointUrl.size() <= 300)) &&
+             (!('allowPublicSignup' in data) || data.allowPublicSignup is bool) &&
+             (!('internetReleased' in data) || data.internetReleased is bool) &&
+             (!('releasedByEmail' in data) || (data.releasedByEmail is string && data.releasedByEmail.size() <= 200)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVpnServer(data) {
+      return data.ownerId is string && isValidId(data.ownerId) &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+             data.region is string && data.region.size() >= 2 && data.region.size() <= 60 &&
+             data.endpointHost is string && data.endpointHost.size() >= 3 && data.endpointHost.size() <= 120 &&
+             data.listenPort is int && data.listenPort >= 1024 && data.listenPort <= 65535 &&
+             data.serverPublicKey is string && data.serverPublicKey.size() >= 40 && data.serverPublicKey.size() <= 64 &&
+             data.dnsServers is string && data.dnsServers.size() >= 7 && data.dnsServers.size() <= 120 &&
+             data.mtu is int && data.mtu >= 1280 && data.mtu <= 1500 &&
+             data.subnetCidr is string && data.subnetCidr.size() >= 7 && data.subnetCidr.size() <= 40 &&
+             data.serverStatus in ['ONLINE', 'DEGRADED', 'OFFLINE', 'UNVERIFIED'] &&
+             (!('reachabilityNote' in data) || (data.reachabilityNote is string && data.reachabilityNote.size() <= 300)) &&
+             data.activePeersCount is int && data.activePeersCount >= 0 && data.activePeersCount <= 250 &&
+             data.maxPeers is int && data.maxPeers >= 1 && data.maxPeers <= 250 &&
+             data.allowedUserIds is list && data.allowedUserIds.size() <= 50 &&
+             (data.allowedUserIds.size() == 0 || data.allowedUserIds[0] is string) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserAccount(data, docUserId) {
+      return data.userId is string && data.userId == docUserId && isValidId(data.userId) &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.accountStatus in ['PENDING', 'ACTIVE', 'DISABLED', 'REVOKED'] &&
+             data.role in ['USER', 'ADMIN'] &&
+             (!('assignedIp' in data) || (data.assignedIp is string && data.assignedIp.size() >= 7 && data.assignedIp.size() <= 45)) &&
+             data.bandwidthLimitMbPerDay is int && data.bandwidthLimitMbPerDay >= 0 && data.bandwidthLimitMbPerDay <= 1048576 &&
+             data.bytesUsedTotal is int && data.bytesUsedTotal >= 0 &&
+             (!('preferredNetwork' in data) || (data.preferredNetwork is string && data.preferredNetwork.size() <= 40)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDevicePeer(data, pathUserId) {
+      return data.userId is string && data.userId == pathUserId && isValidId(data.userId) &&
+             data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 80 &&
+             data.publicKey is string && data.publicKey.size() >= 40 && data.publicKey.size() <= 64 &&
+             (!('assignedIp' in data) || (data.assignedIp is string && data.assignedIp.size() >= 7 && data.assignedIp.size() <= 45)) &&
+             data.serverId is string && data.serverId.size() >= 1 && data.serverId.size() <= 128 &&
+             data.peerStatus in ['PENDING_PROVISION', 'ACTIVE', 'REVOKED'] &&
+             data.rxBytes is int && data.rxBytes >= 0 &&
+             data.txBytes is int && data.txBytes >= 0 &&
+             (!('lastHandshakeAt' in data) || (data.lastHandshakeAt is timestamp && data.lastHandshakeAt <= request.time)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidConnectionLog(data, pathUserId) {
+      return data.userId is string && data.userId == pathUserId && isValidId(data.userId) &&
+             data.deviceId is string && isValidId(data.deviceId) &&
+             data.serverId is string && data.serverId.size() >= 1 && data.serverId.size() <= 128 &&
+             data.serverName is string && data.serverName.size() >= 1 && data.serverName.size() <= 80 &&
+             data.assignedIp is string && data.assignedIp.size() >= 1 && data.assignedIp.size() <= 45 &&
+             data.networkType is string && data.networkType.size() >= 1 && data.networkType.size() <= 40 &&
+             data.sessionStatus in ['CONNECTED', 'DISCONNECTED', 'FAILED', 'REVOKED'] &&
+             data.durationSeconds is int && data.durationSeconds >= 0 &&
+             data.rxBytes is int && data.rxBytes >= 0 &&
+             data.txBytes is int && data.txBytes >= 0 &&
+             (!('errorMessage' in data) || (data.errorMessage is string && data.errorMessage.size() <= 400)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidConnectionErrorEvent(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             data.deviceId is string && data.deviceId.size() >= 1 && data.deviceId.size() <= 128 &&
+             data.serverId is string && data.serverId.size() >= 1 && data.serverId.size() <= 128 &&
+             data.networkType is string && data.networkType.size() >= 1 && data.networkType.size() <= 40 &&
+             data.errorCode is string && data.errorCode.size() >= 1 && data.errorCode.size() <= 60 &&
+             data.errorMessage is string && data.errorMessage.size() >= 1 && data.errorMessage.size() <= 500 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAuditLog(data) {
+      return data.actorUid is string && isValidId(data.actorUid) &&
+             data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 200 &&
+             data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+             data.targetUserId is string && data.targetUserId.size() >= 1 && data.targetUserId.size() <= 128 &&
+             data.details is string && data.details.size() >= 1 && data.details.size() <= 500 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- COLLECTION RULES ---
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+                       isAdmin() &&
+                       incoming().keys().hasAll(['userId', 'email', 'grantedBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'grantedBy', 'createdAt']) &&
+                       isValidAdminMember(incoming(), userId);
+      allow update: if false;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /system_settings/{settingId} {
+      allow get: if isValidId(settingId) && isSignedIn();
+      allow list: if false;
+      allow create: if isValidId(settingId) &&
+                       isAdmin() &&
+                       incoming().keys().hasAll(['maxUsers', 'subnetCidr', 'serverVpnIp', 'defaultListenPort', 'defaultDns', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['maxUsers', 'subnetCidr', 'serverVpnIp', 'defaultListenPort', 'defaultDns', 'provisioningEndpointUrl', 'allowPublicSignup', 'internetReleased', 'releasedByEmail', 'updatedAt']) &&
+                       isValidSystemConfig(incoming());
+      allow update: if isValidId(settingId) &&
+                       isAdmin() &&
+                       isValidSystemConfig(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['maxUsers', 'subnetCidr', 'serverVpnIp', 'defaultListenPort', 'defaultDns', 'provisioningEndpointUrl', 'allowPublicSignup', 'internetReleased', 'releasedByEmail', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /vpn_servers/{serverId} {
+      allow get: if isValidId(serverId) && isSignedIn() && (isAdmin() || request.auth.uid in existing().allowedUserIds || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn() && (
+        request.auth.uid in resource.data.allowedUserIds ||
+        resource.data.ownerId == request.auth.uid ||
+        isBootstrappedAdmin()
+      );
+      allow create: if isValidId(serverId) &&
+                       isAdmin() &&
+                       incoming().keys().hasAll(['ownerId', 'name', 'region', 'endpointHost', 'listenPort', 'serverPublicKey', 'dnsServers', 'mtu', 'subnetCidr', 'serverStatus', 'activePeersCount', 'maxPeers', 'allowedUserIds', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'name', 'region', 'endpointHost', 'listenPort', 'serverPublicKey', 'dnsServers', 'mtu', 'subnetCidr', 'serverStatus', 'reachabilityNote', 'activePeersCount', 'maxPeers', 'allowedUserIds', 'createdAt', 'updatedAt']) &&
+                       isValidVpnServer(incoming());
+      allow update: if isValidId(serverId) &&
+                       isAdmin() &&
+                       isValidVpnServer(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'region', 'endpointHost', 'listenPort', 'serverPublicKey', 'dnsServers', 'mtu', 'subnetCidr', 'serverStatus', 'reachabilityNote', 'activePeersCount', 'maxPeers', 'allowedUserIds', 'updatedAt']);
+      allow delete: if isValidId(serverId) && isAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'email', 'displayName', 'accountStatus', 'role', 'bandwidthLimitMbPerDay', 'bytesUsedTotal', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'displayName', 'accountStatus', 'role', 'assignedIp', 'bandwidthLimitMbPerDay', 'bytesUsedTotal', 'preferredNetwork', 'createdAt', 'updatedAt']) &&
+                       isValidUserAccount(incoming(), userId) && (
+                         isAdmin() ||
+                         (
+                           isOwner(userId) &&
+                           (!exists(/databases/$(database)/documents/system_settings/global) ||
+                            get(/databases/$(database)/documents/system_settings/global).data.get('allowPublicSignup', true) == true) &&
+                           incoming().accountStatus == 'PENDING' &&
+                           incoming().role == 'USER' &&
+                           !('assignedIp' in incoming()) &&
+                           incoming().bandwidthLimitMbPerDay == 0 &&
+                           incoming().bytesUsedTotal == 0
+                         )
+                       );
+
+      allow update: if isValidId(userId) &&
+                       isValidUserAccount(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'accountStatus', 'role', 'assignedIp', 'bandwidthLimitMbPerDay', 'bytesUsedTotal', 'preferredNetwork', 'updatedAt'])
+                         ) ||
+                         (
+                           isOwner(userId) &&
+                           incoming().accountStatus == existing().accountStatus &&
+                           incoming().role == existing().role &&
+                           incoming().bandwidthLimitMbPerDay == existing().bandwidthLimitMbPerDay &&
+                           (!('assignedIp' in existing()) ? !('assignedIp' in incoming()) : incoming().assignedIp == existing().assignedIp) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredNetwork', 'bytesUsedTotal', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      match /devices/{deviceId} {
+        allow get: if isValidId(userId) && isValidId(deviceId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+        allow create: if isValidId(userId) && isValidId(deviceId) &&
+                         incoming().keys().hasAll(['userId', 'deviceName', 'publicKey', 'serverId', 'peerStatus', 'rxBytes', 'txBytes', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'deviceName', 'publicKey', 'assignedIp', 'serverId', 'peerStatus', 'rxBytes', 'txBytes', 'lastHandshakeAt', 'createdAt', 'updatedAt']) &&
+                         isValidDevicePeer(incoming(), userId) && (
+                           isAdmin() ||
+                           (
+                             isOwner(userId) &&
+                             incoming().peerStatus == 'PENDING_PROVISION' &&
+                             !('assignedIp' in incoming()) &&
+                             incoming().rxBytes == 0 &&
+                             incoming().txBytes == 0
+                           )
+                         );
+
+        allow update: if isValidId(userId) && isValidId(deviceId) &&
+                         isValidDevicePeer(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt && (
+                           (
+                             isAdmin() &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['deviceName', 'publicKey', 'assignedIp', 'serverId', 'peerStatus', 'rxBytes', 'txBytes', 'lastHandshakeAt', 'updatedAt'])
+                           ) ||
+                           (
+                             isOwner(userId) &&
+                             incoming().peerStatus == existing().peerStatus &&
+                             (!('assignedIp' in existing()) ? !('assignedIp' in incoming()) : incoming().assignedIp == existing().assignedIp) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['deviceName', 'publicKey', 'serverId', 'rxBytes', 'txBytes', 'lastHandshakeAt', 'updatedAt'])
+                           )
+                         );
+
+        allow delete: if isValidId(userId) && isValidId(deviceId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /connection_logs/{logId} {
+        allow get: if isValidId(userId) && isValidId(logId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+        allow create: if isValidId(userId) && isValidId(logId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll(['userId', 'deviceId', 'serverId', 'serverName', 'assignedIp', 'networkType', 'sessionStatus', 'durationSeconds', 'rxBytes', 'txBytes', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'deviceId', 'serverId', 'serverName', 'assignedIp', 'networkType', 'sessionStatus', 'durationSeconds', 'rxBytes', 'txBytes', 'errorMessage', 'createdAt', 'updatedAt']) &&
+                         isValidConnectionLog(incoming(), userId);
+
+        allow update: if isValidId(userId) && isValidId(logId) &&
+                         isOwner(userId) &&
+                         isValidConnectionLog(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['sessionStatus', 'durationSeconds', 'rxBytes', 'txBytes', 'errorMessage', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(logId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    match /connection_errors/{errorId} {
+      allow get: if isValidId(errorId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(errorId) &&
+                       isSignedIn() &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'deviceId', 'serverId', 'networkType', 'errorCode', 'errorMessage', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'deviceId', 'serverId', 'networkType', 'errorCode', 'errorMessage', 'createdAt']) &&
+                       isValidConnectionErrorEvent(incoming());
+      allow update: if false;
+      allow delete: if isValidId(errorId) && isAdmin();
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) &&
+                       isAdmin() &&
+                       incoming().actorUid == request.auth.uid &&
+                       incoming().keys().hasAll(['actorUid', 'actorEmail', 'action', 'targetUserId', 'details', 'createdAt']) &&
+                       incoming().keys().hasOnly(['actorUid', 'actorEmail', 'action', 'targetUserId', 'details', 'createdAt']) &&
+                       isValidAuditLog(incoming());
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

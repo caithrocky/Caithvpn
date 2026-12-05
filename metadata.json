@@ -1,0 +1,6 @@
+{
+  "name": "CAITHVPN",
+  "description": "Private community WireGuard VPN Android app with integrated tunnel engine, Firebase auth/provisioning, and admin console.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

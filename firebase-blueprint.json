@@ -1,0 +1,180 @@
+{
+  "entities": {
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Authorized CAITHVPN administrator record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the administrator." },
+        "email": { "type": "string", "description": "Verified administrator email address." },
+        "grantedBy": { "type": "string", "description": "UID or email of granting admin." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when created." }
+      },
+      "required": ["userId", "email", "grantedBy", "createdAt"]
+    },
+    "SystemConfig": {
+      "title": "SystemConfig",
+      "description": "Global CAITHVPN capacity, network addressing, and server health summary.",
+      "type": "object",
+      "properties": {
+        "maxUsers": { "type": "integer", "description": "Maximum allowed active VPN users (initial 10)." },
+        "subnetCidr": { "type": "string", "description": "WireGuard subnet CIDR (10.20.0.0/24)." },
+        "serverVpnIp": { "type": "string", "description": "Server tunnel IP (10.20.0.1)." },
+        "defaultListenPort": { "type": "integer", "description": "Default WireGuard UDP listen port (51820)." },
+        "defaultDns": { "type": "string", "description": "Comma-separated default DNS servers." },
+        "provisioningEndpointUrl": { "type": "string", "description": "Optional trusted HTTPS provisioning backend URL." },
+        "allowPublicSignup": { "type": "boolean", "description": "Whether non-admin online registration is open or locked to Admin-issued offline passes." },
+        "internetReleased": { "type": "boolean", "description": "Whether an admin has released home Wi-Fi gateway internet access for community/offline peer pass users." },
+        "releasedByEmail": { "type": "string", "description": "Email of the admin who last toggled internet release." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update." }
+      },
+      "required": ["maxUsers", "subnetCidr", "serverVpnIp", "defaultListenPort", "defaultDns", "updatedAt"]
+    },
+    "VpnServer": {
+      "title": "VpnServer",
+      "description": "WireGuard server public metadata (no private keys).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Admin UID managing this server." },
+        "name": { "type": "string", "description": "Human-readable server label." },
+        "region": { "type": "string", "description": "Location or ISP label (e.g. Home Fiber)." },
+        "endpointHost": { "type": "string", "description": "Public IPv4, IPv6, DDNS hostname, or relay host." },
+        "listenPort": { "type": "integer", "description": "Configurable WireGuard UDP listening port." },
+        "serverPublicKey": { "type": "string", "description": "Base64 WireGuard Curve25519 server public key." },
+        "dnsServers": { "type": "string", "description": "DNS servers pushed to clients." },
+        "mtu": { "type": "integer", "description": "Interface MTU (e.g. 1280 or 1420)." },
+        "subnetCidr": { "type": "string", "description": "VPN subnet CIDR (10.20.0.0/24)." },
+        "serverStatus": { "type": "string", "enum": ["ONLINE", "DEGRADED", "OFFLINE", "UNVERIFIED"], "description": "Server reachability state." },
+        "reachabilityNote": { "type": "string", "description": "CGNAT/port-forward diagnostic note." },
+        "activePeersCount": { "type": "integer", "description": "Currently active peer count." },
+        "maxPeers": { "type": "integer", "description": "Maximum allowed peers on this server." },
+        "allowedUserIds": { "type": "array", "description": "Bounded list of approved user UIDs permitted to read this server." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "region", "endpointHost", "listenPort", "serverPublicKey", "dnsServers", "mtu", "subnetCidr", "serverStatus", "activePeersCount", "maxPeers", "allowedUserIds", "createdAt", "updatedAt"]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated user account and VPN authorization status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID." },
+        "email": { "type": "string", "description": "User email address." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "accountStatus": { "type": "string", "enum": ["PENDING", "ACTIVE", "DISABLED", "REVOKED"] },
+        "role": { "type": "string", "enum": ["USER", "ADMIN"] },
+        "assignedIp": { "type": "string", "description": "Allocated IPv4 address (10.20.0.2 - 10.20.0.11)." },
+        "bandwidthLimitMbPerDay": { "type": "integer", "description": "Daily data cap in MB (0 = unlimited)." },
+        "bytesUsedTotal": { "type": "integer", "description": "Cumulative tunnel bytes transferred." },
+        "preferredNetwork": { "type": "string", "description": "Carrier or Wi-Fi profile hint." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "displayName", "accountStatus", "role", "bandwidthLimitMbPerDay", "bytesUsedTotal", "createdAt", "updatedAt"]
+    },
+    "DevicePeer": {
+      "title": "DevicePeer",
+      "description": "Device-specific WireGuard public identity and peer allocation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "publicKey": { "type": "string", "description": "Client-generated Curve25519 public key (44-char base64)." },
+        "assignedIp": { "type": "string", "description": "Backend/admin allocated VPN IP/32." },
+        "serverId": { "type": "string" },
+        "peerStatus": { "type": "string", "enum": ["PENDING_PROVISION", "ACTIVE", "REVOKED"] },
+        "rxBytes": { "type": "integer" },
+        "txBytes": { "type": "integer" },
+        "lastHandshakeAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "deviceName", "publicKey", "serverId", "peerStatus", "rxBytes", "txBytes", "createdAt", "updatedAt"]
+    },
+    "ConnectionLog": {
+      "title": "ConnectionLog",
+      "description": "Per-user VPN connection session history record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "serverId": { "type": "string" },
+        "serverName": { "type": "string" },
+        "assignedIp": { "type": "string" },
+        "networkType": { "type": "string" },
+        "sessionStatus": { "type": "string", "enum": ["CONNECTED", "DISCONNECTED", "FAILED", "REVOKED"] },
+        "durationSeconds": { "type": "integer" },
+        "rxBytes": { "type": "integer" },
+        "txBytes": { "type": "integer" },
+        "errorMessage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "deviceId", "serverId", "serverName", "assignedIp", "networkType", "sessionStatus", "durationSeconds", "rxBytes", "txBytes", "createdAt", "updatedAt"]
+    },
+    "ConnectionErrorEvent": {
+      "title": "ConnectionErrorEvent",
+      "description": "VPN tunnel failure telemetry for diagnostics and admin review.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "serverId": { "type": "string" },
+        "networkType": { "type": "string" },
+        "errorCode": { "type": "string" },
+        "errorMessage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "deviceId", "serverId", "networkType", "errorCode", "errorMessage", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative and provisioning audit record.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "targetUserId": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "targetUserId", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Administrator membership records."
+    },
+    "/system_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SystemConfig" },
+      "description": "Global VPN network configuration and capacity limits."
+    },
+    "/vpn_servers/{serverId}": {
+      "schema": { "$ref": "#/entities/VpnServer" },
+      "description": "WireGuard server endpoints and public keys."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "User profiles, authorization status, and assigned IP."
+    },
+    "/users/{userId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/DevicePeer" },
+      "description": "Registered user devices and WireGuard peer public keys."
+    },
+    "/users/{userId}/connection_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ConnectionLog" },
+      "description": "Historical VPN session records for a user."
+    },
+    "/connection_errors/{errorId}": {
+      "schema": { "$ref": "#/entities/ConnectionErrorEvent" },
+      "description": "Reported tunnel connection errors."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable admin and provisioning audit log."
+    }
+  }
+}
