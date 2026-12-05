@@ -10,6 +10,11 @@ on:
 permissions:
   contents: write
 
+# Serialize main-branch releases so two commits cannot calculate the same next tag.
+concurrency:
+  group: caithvpn-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
